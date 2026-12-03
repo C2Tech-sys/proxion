@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MAX_PASTE_CHARS,
   XK_RETURN,
+  XK_SHIFT_L,
   XK_TAB,
+  needsShift,
   planTyping,
   textToKeyEvents,
   typeText,
@@ -23,17 +25,43 @@ describe('textToKeyEvents', () => {
     ]);
   });
 
-  it('sends only the keysym for uppercase letters and symbols (no explicit Shift)', () => {
-    expect(simple(textToKeyEvents('A!~ '))).toEqual([
-      [0x41, true],
-      [0x41, false],
-      [0x21, true],
-      [0x21, false],
-      [0x7e, true],
-      [0x7e, false],
+  it('wraps uppercase letters and shifted symbols in an explicit Shift press and release', () => {
+    // QEMU does not press Shift itself: a bare 'A' arrives as 'a' and a bare ':' as ';'.
+    expect(textToKeyEvents('A:')).toEqual([
+      { keysym: XK_SHIFT_L, code: 'ShiftLeft', down: true },
+      { keysym: 0x41, code: null, down: true },
+      { keysym: 0x41, code: null, down: false },
+      { keysym: XK_SHIFT_L, code: 'ShiftLeft', down: false },
+      { keysym: XK_SHIFT_L, code: 'ShiftLeft', down: true },
+      { keysym: 0x3a, code: null, down: true },
+      { keysym: 0x3a, code: null, down: false },
+      { keysym: XK_SHIFT_L, code: 'ShiftLeft', down: false },
+    ]);
+    expect(XK_SHIFT_L).toBe(0xffe1);
+  });
+
+  it('sends unshifted characters without Shift', () => {
+    expect(simple(textToKeyEvents('a;1 '))).toEqual([
+      [0x61, true],
+      [0x61, false],
+      [0x3b, true],
+      [0x3b, false],
+      [0x31, true],
+      [0x31, false],
       [0x20, true],
       [0x20, false],
     ]);
+  });
+
+  it('knows exactly which US-layout characters need Shift', () => {
+    const shifted = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ~!@#$%^&*()_+{}|:"<>?';
+    const plain = "abcdefghijklmnopqrstuvwxyz0123456789`-=[]\\;',./ ";
+    for (const ch of shifted) expect([ch, needsShift(ch.charCodeAt(0))]).toEqual([ch, true]);
+    for (const ch of plain) expect([ch, needsShift(ch.charCodeAt(0))]).toEqual([ch, false]);
+    expect(shifted.length + plain.length).toBe(95); // every printable ASCII character
+    expect(needsShift(XK_RETURN)).toBe(false);
+    expect(needsShift(XK_TAB)).toBe(false);
+    expect(needsShift(0xe9)).toBe(false);
   });
 
   it('maps \\n, \\r\\n and a lone \\r to a single Return, and \\t to Tab', () => {
@@ -80,7 +108,7 @@ describe('textToKeyEvents', () => {
   });
 
   it('returns nothing for empty text', () => {
-    expect(planTyping('')).toEqual({ events: [], typed: 0, skipped: 0 });
+    expect(planTyping('')).toEqual({ strokes: [], events: [], typed: 0, skipped: 0 });
   });
 
   it('exposes the max paste length', () => {
@@ -93,15 +121,17 @@ describe('typeText', () => {
     vi.useRealTimers();
   });
 
-  it('emits down/up pairs in order and resolves typed/skipped', async () => {
+  it('emits each character\'s events in order (Shift around the capital) and resolves typed/skipped', async () => {
     const sendKey = vi.fn();
     const result = await typeText({ sendKey }, 'aB\n\u{1F600}', { delayMs: 0 });
     expect(result).toEqual({ typed: 3, skipped: 1 });
     expect(sendKey.mock.calls).toEqual([
       [0x61, null, true],
       [0x61, null, false],
+      [XK_SHIFT_L, 'ShiftLeft', true],
       [0x42, null, true],
       [0x42, null, false],
+      [XK_SHIFT_L, 'ShiftLeft', false],
       [XK_RETURN, null, true],
       [XK_RETURN, null, false],
     ]);
@@ -159,6 +189,18 @@ describe('typeText', () => {
       skipped: 0,
     });
     expect(sendKey).not.toHaveBeenCalled();
+  });
+
+  it('never leaves Shift held when aborted after a shifted character', async () => {
+    vi.useFakeTimers();
+    const sendKey = vi.fn();
+    const controller = new AbortController();
+    const promise = typeText({ sendKey }, 'ABC', { delayMs: 10, signal: controller.signal });
+    expect(sendKey).toHaveBeenCalledTimes(4); // Shift down, A down, A up, Shift up
+    controller.abort();
+    await expect(promise).resolves.toEqual({ typed: 1, skipped: 0 });
+    const shiftEvents = sendKey.mock.calls.filter(([keysym]) => keysym === XK_SHIFT_L);
+    expect(shiftEvents.map(([, , down]) => down)).toEqual([true, false]);
   });
 
   it('reports progress per character', async () => {

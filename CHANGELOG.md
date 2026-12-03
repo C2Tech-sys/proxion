@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- VNC console Paste typed capital letters as lower case and shifted symbols as their unshifted
+  key (`:` arrived as `;`, `!` as `1`). Paste sent only the character's keysym and relied on QEMU
+  to press Shift, which it does not do. Every character that needs Shift on a US keyboard (A-Z and
+  `` ~!@#$%^&*()_+{}|:"<>? ``) is now wrapped in an explicit Shift press and release. Still US
+  layout only; a guest with Caps Lock on will see letter case inverted, as with a real keyboard.
+
 ## [0.13.4] - 2026-11-20
 
 ### Added
