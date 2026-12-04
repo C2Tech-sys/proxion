@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.5] - 2026-12-03
+
 ### Fixed
 
 - VNC console Paste typed capital letters as lower case and shifted symbols as their unshifted
@@ -693,7 +695,8 @@ table and roadmap.
 
 Renamed from Atrium to Proxion before first release.
 
-[Unreleased]: https://github.com/C2Tech-sys/proxion/compare/v0.13.4...HEAD
+[Unreleased]: https://github.com/C2Tech-sys/proxion/compare/v0.13.5...HEAD
+[0.13.5]: https://github.com/C2Tech-sys/proxion/compare/v0.13.4...v0.13.5
 [0.13.4]: https://github.com/C2Tech-sys/proxion/compare/v0.13.3...v0.13.4
 [0.13.3]: https://github.com/C2Tech-sys/proxion/compare/v0.13.2...v0.13.3
 [0.13.2]: https://github.com/C2Tech-sys/proxion/compare/v0.13.1...v0.13.2
