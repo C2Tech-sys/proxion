@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to press Shift, which it does not do. Every character that needs Shift on a US keyboard (A-Z and
   `` ~!@#$%^&*()_+{}|:"<>? ``) is now wrapped in an explicit Shift press and release. Still US
   layout only; a guest with Caps Lock on will see letter case inverted, as with a real keyboard.
+- VNC console Paste no longer loses characters in long pastes. QEMU plays typed keys back one
+  event every 10 ms and silently drops what arrives once its queue is full, which Paste could
+  overrun after a few hundred characters. Typing is now paced at 11 ms per key event, so it is
+  slower (about 45 characters a second for plain text, half that for capitals and symbols) but
+  complete at any length up to the 4096 character limit.
 
 ## [0.13.4] - 2026-11-20
 

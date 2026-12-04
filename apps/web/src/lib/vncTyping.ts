@@ -14,6 +14,9 @@
  * Shift press and release.
  */
 
+/** Default pause per key event: just over QEMU's 10 ms `key-delay-ms`, so its queue never grows. */
+export const KEY_EVENT_DELAY_MS = 11;
+
 /** Longest text the Paste dialog will type (typing is slow and cannot be interrupted in the guest). */
 export const MAX_PASTE_CHARS = 4096;
 
@@ -99,7 +102,11 @@ export interface KeySender {
 }
 
 export interface TypeTextOptions {
-  /** Pause after each character; QEMU drops keys that arrive back to back. Default 8. */
+  /**
+   * Pause per key event (a character is 2 events, 4 with Shift). QEMU plays queued key events
+   * back one every 10 ms (`key-delay-ms`) and silently drops whatever arrives once about a
+   * thousand are waiting, so typing must not run faster than that. Default 11.
+   */
   delayMs?: number;
   signal?: AbortSignal;
   /** Called after each typed character with (typedSoFar, totalTypable). */
@@ -127,14 +134,15 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 /**
- * Types `text` into the guest through `rfb.sendKey`, pausing `delayMs` between keys. Resolves
+ * Types `text` into the guest through `rfb.sendKey`, pausing `delayMs` per key event sent (so a
+ * Shift-wrapped character waits twice as long as a plain one). Resolves
  * with how many characters were typed before finishing or being aborted, and how many were
  * skipped as untypable (counted over the whole text, even after an abort).
  */
 export async function typeText(
   rfb: KeySender,
   text: string,
-  { delayMs = 8, signal, onProgress }: TypeTextOptions = {},
+  { delayMs = KEY_EVENT_DELAY_MS, signal, onProgress }: TypeTextOptions = {},
 ): Promise<TypeTextResult> {
   const plan = planTyping(text);
   let typed = 0;
@@ -144,7 +152,7 @@ export async function typeText(
     for (const event of stroke) rfb.sendKey(event.keysym, event.code, event.down);
     typed++;
     onProgress?.(typed, plan.typed);
-    if (delayMs > 0 && typed < plan.typed) await sleep(delayMs, signal);
+    if (delayMs > 0 && typed < plan.typed) await sleep(delayMs * stroke.length, signal);
   }
   return { typed, skipped: plan.skipped };
 }

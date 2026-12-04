@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  KEY_EVENT_DELAY_MS,
   MAX_PASTE_CHARS,
   XK_RETURN,
   XK_SHIFT_L,
@@ -121,7 +122,7 @@ describe('typeText', () => {
     vi.useRealTimers();
   });
 
-  it('emits each character\'s events in order (Shift around the capital) and resolves typed/skipped', async () => {
+  it("emits each character's events in order (Shift around the capital) and resolves typed/skipped", async () => {
     const sendKey = vi.fn();
     const result = await typeText({ sendKey }, 'aB\n\u{1F600}', { delayMs: 0 });
     expect(result).toEqual({ typed: 3, skipped: 1 });
@@ -137,42 +138,67 @@ describe('typeText', () => {
     ]);
   });
 
-  it('waits delayMs between keys (fake timers)', async () => {
+  it('waits delayMs per key event (fake timers)', async () => {
     vi.useFakeTimers();
     const sendKey = vi.fn();
-    const promise = typeText({ sendKey }, 'abc', { delayMs: 10 });
+    const promise = typeText({ sendKey }, 'abC', { delayMs: 10 });
 
-    // First key goes out immediately, the next only after the delay.
+    // 'a' (2 events) goes out immediately, 'b' only after 2 x 10 ms.
     expect(sendKey).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(9);
+    await vi.advanceTimersByTimeAsync(19);
     expect(sendKey).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(1);
     expect(sendKey).toHaveBeenCalledTimes(4);
-    await vi.advanceTimersByTimeAsync(10);
-    expect(sendKey).toHaveBeenCalledTimes(6);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(sendKey).toHaveBeenCalledTimes(8); // 'C' is 4 events
 
     await expect(promise).resolves.toEqual({ typed: 3, skipped: 0 });
   });
 
-  it('defaults to an 8 ms delay', async () => {
+  it('defaults to 11 ms per key event', async () => {
+    expect(KEY_EVENT_DELAY_MS).toBe(11);
     vi.useFakeTimers();
     const sendKey = vi.fn();
-    const promise = typeText({ sendKey }, 'ab');
-    expect(sendKey).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(7);
-    expect(sendKey).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(1);
+    const promise = typeText({ sendKey }, 'Ab');
     expect(sendKey).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(43); // 4 events x 11 ms, less one
+    expect(sendKey).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sendKey).toHaveBeenCalledTimes(6);
     await promise;
+  });
+
+  it('never outruns QEMU, which plays one key event per 10 ms and drops past a full queue', async () => {
+    vi.useFakeTimers();
+    const start = Date.now();
+    const sentAt: number[] = [];
+    const sendKey = vi.fn(() => sentAt.push(Date.now() - start));
+    const promise = typeText({ sendKey }, 'Ab:'.repeat(400));
+    await vi.runAllTimersAsync();
+    await promise;
+
+    expect(sentAt).toHaveLength(400 * 10);
+    // Model of QEMU's keyboard queue: each event is free to play 10 ms after the one before it.
+    let freeAt = 0;
+    let worstBacklog = 0;
+    for (const t of sentAt) {
+      freeAt = Math.max(freeAt, t) + 10;
+      worstBacklog = Math.max(worstBacklog, Math.ceil((freeAt - t) / 10));
+    }
+    // A stroke's 4 events arrive together, so a handful wait; nowhere near the ~340 it can hold.
+    expect(worstBacklog).toBeLessThanOrEqual(8);
   });
 
   it('aborts mid-way and resolves with what was typed', async () => {
     vi.useFakeTimers();
     const sendKey = vi.fn();
     const controller = new AbortController();
-    const promise = typeText({ sendKey }, 'abcd\u{1F600}', { delayMs: 10, signal: controller.signal });
+    const promise = typeText({ sendKey }, 'abcd\u{1F600}', {
+      delayMs: 10,
+      signal: controller.signal,
+    });
 
-    await vi.advanceTimersByTimeAsync(10); // 'a' and 'b' sent
+    await vi.advanceTimersByTimeAsync(20); // 'a' and 'b' sent
     expect(sendKey).toHaveBeenCalledTimes(4);
     controller.abort();
     await expect(promise).resolves.toEqual({ typed: 2, skipped: 1 });
